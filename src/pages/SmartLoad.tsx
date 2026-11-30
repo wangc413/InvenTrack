@@ -267,14 +267,14 @@ export default function SmartLoad({ order }: { order: Order }) {
               <div className="sl-stage-track">
                 {solution.stages.map((s, i) => (
                   <button
-                    key={s.skuId}
+                    key={s.index}
                     className={`sl-stage ${i === stageIdx ? 'on' : ''}`}
                     onClick={() => setStageIdx(i)}
                   >
                     <span className="sl-stage-no">{i + 1}</span>
                     <span className="sl-stage-body">
                       <b>{s.name}</b>
-                      <em>{s.final ? '全部装完' : `装完 · 累计 ${s.cumulative} 件`}</em>
+                      <em>{s.final ? '全部装完' : s.kind === 'row' ? `贴地第一行 · 累计 ${s.cumulative} 件` : s.kind === 'face' ? `贴车头第一面 · 累计 ${s.cumulative} 件` : `装完 · 累计 ${s.cumulative} 件`}</em>
                     </span>
                   </button>
                 ))}

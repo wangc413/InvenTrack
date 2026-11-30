@@ -49,146 +49,24 @@ function rotationTypeOf(item: Item3D, dim: [number, number, number]): number {
   return 0
 }
 
-/** 一层：在「车长厚度 × 车宽」平面内铺满的一排箱，层内高度统一（取最高箱） */
-type Layer = {
-  y: number          // 层底高度
-  height: number     // 层高（本层最高箱的高度）
-  cells: PackedItem3D[]
-}
-
-/** 一面墙：x0 起点；面内箱子都顶到 x0，车长厚度可不同（朝车尾一侧参差），下一面贴最凸的箱 */
-type Wall = {
-  x0: number
-  skuId: string
-  layers: Layer[]
-}
-
-/** 铺满一层的目标：剩余宽度 <= 这个容差就当作铺满，不再折腾（用户定：约 5~10cm） */
-const GAP_TOL = 100
-
-/**
- * 把一批同品箱，沿车宽 Z 在一层里尽量铺满。
- *
- * 铺法（用户定稿）：不是每个箱死板用①，而是「按剩余宽度挑摆法」——
- *   1. 逐箱贪心：每次挑「占宽最接近剩余宽度、且能放下」的朝向，
- *      候选顺序 ①(A底占宽a) → ②(A底占宽b) → ③(B底占宽c) → ④(C底占宽c)；
- *   2. 剩缝 <= GAP_TOL(10cm) 就当铺满；
- *   3. 剩缝过大时「回退凑缝」：把末尾某个宽朝向箱换成更窄朝向，腾出宽度再塞一个箱，
- *      反复直到缝 <= 10cm 或无法再改善。
- *
- * 注意：本函数只做「层内沿 Z 的一维填充」，箱子在 z 方向依次紧贴、不重叠；
- * 高度以层内最高箱为准（layerH 会被抬升），不涉及 X/Y 方向的支撑判断（由调用方保证贴地/叠层）。
- */
-function fillLayerRow(
-  pool: Item3D[],
-  W: number,
-  x0: number,
-  y: number,
-  layerH: number,
-  H: number,
-): { placed: PackedItem3D[]; rest: Item3D[] } {
-  // 每个箱的候选朝向：按 ①→②→③→④ 顺序（占宽近似从大到小）
-  const cands = pool.map((it) => ({ it, list: orientations(it) }))
-
-  const placed: PackedItem3D[] = []
-  const used = new Array(pool.length).fill(false)
-  let cursor = 0
-  // rowH === 0 表示「层高未定」：第一个箱子自己定层高；此后其它箱子高度不能超过它
-  let rowH = layerH
-
-  const makeBox = (idx: number, dim: [number, number, number], z: number): PackedItem3D => ({
-    name: pool[idx].name, width: pool[idx].width, height: pool[idx].height, depth: pool[idx].depth,
-    weight: pool[idx].weight, position: [x0, y, z],
-    dimension: [dim[0], dim[1], dim[2]], rotationType: rotationTypeOf(pool[idx], dim), sourceItem: pool[idx],
-  })
-
-  // 逐箱贪心：每次挑「能放下、且占宽最接近剩余宽度」的箱+朝向（best-fit，减缝）
-  for (let k = 0; k < pool.length; k++) {
-    const remain = W - cursor
-    let bestIdx = -1
-    let bestDim: [number, number, number] | null = null
-    for (let i = 0; i < pool.length; i++) {
-      if (used[i]) continue
-      for (const d of cands[i].list) {
-        // list 已按 ①②③④ 排好（占宽从大到小），第一个放得下的就是「当前剩余宽度下最宽、最贴近铺满」的
-        const hOk = rowH <= 0 ? true : d[1] <= rowH + 0.001 // 层高未定时不限高
-        if (d[2] <= remain + 0.001 && hOk) {
-          bestIdx = i
-          bestDim = d
-          break
-        }
-      }
-      if (bestIdx >= 0) break
-    }
-    if (bestIdx < 0) break
-    const newH = rowH <= 0 ? bestDim![1] : Math.max(rowH, bestDim![1])
-    if (y + newH > H + 0.001) break // 抬层高会顶到车厢顶，停
-    rowH = newH
-    placed.push(makeBox(bestIdx, bestDim!, cursor))
-    used[bestIdx] = true
-    cursor += bestDim![2]
-  }
-
-  // 回退凑缝：剩缝 > 10cm 时，尝试把「末尾」的某个箱换成更窄朝向，腾宽度再塞一个未放箱
-  let gap = W - cursor
-  for (let round = 0; round < 24 && gap > GAP_TOL; round++) {
-    let improved = false
-    // 只从末尾的箱试（避免大范围重排引入错位）
-    for (let pi = placed.length - 1; pi >= 0; pi--) {
-      const p = placed[pi]
-      const srcIdx = pool.findIndex((x) => x.name === p.name)
-      if (srcIdx < 0) continue
-      const list = cands[srcIdx].list
-      for (const narrower of list) {
-        if (narrower[2] >= p.dimension[2] - 0.001) continue // 必须更窄
-        if (narrower[1] > rowH + 0.001) continue
-        const saved = p.dimension[2] - narrower[2]
-        const newGap = gap + saved
-        // 找未放箱里能塞进 newGap 的
-        let exIdx = -1
-        let exDim: [number, number, number] | null = null
-        for (let i = 0; i < pool.length; i++) {
-          if (used[i]) continue
-          for (const d of cands[i].list) {
-            if (d[2] <= newGap + 0.001 && d[1] <= rowH + 0.001) { exIdx = i; exDim = d; break }
-          }
-          if (exIdx >= 0) break
-        }
-        if (exIdx < 0) continue
-        // 应用：p 变窄，其后的箱整体左移 saved，末尾追加 exIdx
-        p.dimension = [narrower[0], narrower[1], narrower[2]]
-        p.rotationType = rotationTypeOf(pool[srcIdx], narrower)
-        for (let q = pi + 1; q < placed.length; q++) {
-          placed[q].position = [x0, y, placed[q].position[2] - saved]
-        }
-        placed.push(makeBox(exIdx, exDim!, cursor))
-        used[exIdx] = true
-        cursor = cursor - saved + exDim![2]
-        gap = W - cursor
-        improved = true
-        break
-      }
-      if (improved) break
-    }
-    if (!improved) break
-  }
-
-  const rest: Item3D[] = []
-  for (let i = 0; i < pool.length; i++) if (!used[i]) rest.push(pool[i])
-  return { placed, rest }
+/** 装箱结果附带的两个分界索引（用于生成最前面的两个时间节点） */
+export type PackMarks = {
+  /** 第一面最底层第一行铺完时的已装箱数（第一个 y>0 的箱出现前那一刻） */
+  firstRowEnd: number
+  /** 第一面（贴车头 x=0 那片）铺好时的已装箱数（第一个 x>0 的箱出现前那一刻） */
+  firstFaceEnd: number
 }
 
 /**
- * 一面一墙，每面「贴地铺满第一层 → 再往上叠下一层」从下往上堆（按物理现实定稿）：
- * - 货物从车头最里（x=0）开始，沿车长一面一面往外推；
- * - 每一面内箱子都顶到面起点 x0（朝车头那面平齐），车长厚度可不同（朝车尾一侧参差），
- *   下一面贴着上一面最凸的箱继续推；
- * - 每一层在「车长 × 车宽」平面内用 fillLayerRow 按剩余宽度尽量铺满（不留大缝，①②③④ 全可用）；
- *   铺满这层后，再往上叠下一层，如此从下往上堆；
- * - 每层高度以该层最高箱为准，矮箱上方留空——箱子要么贴地、要么落在下一层顶面，绝不浮空；
- * - 一个品没装完不换品；品装完后，接着前一个品没铺满的层继续铺，不另开墙。
+ * 每箱一墙 · 贴边找空位装车（按物理现实定稿）：
+ * - 货物从车头最里（x=0）开始，先里后外一个方向推进；
+ * - 每个新箱在「已放箱子的边缘」上找能放得下、不越界、不悬空的空位：
+ *   贴着已放好的货往上摞、往旁边补、往里顶都行——每个箱子的边缘都是「墙」，不设僵硬竖直空气墙；
+ * - 候选点按「先里(x 小) → 先下(y 小，贴地) → 先边(z 小)」排序，
+ *   同品连续输入自然堆在一起，换品后接着前一个品没装满的地方摞，不另开墙；
+ * - 每箱按 ①→②→③→④ 朝向优先级挑能放下的方向。
  */
-function packWalls(items: readonly Item3D[], bin: IBin): { packedBins: { items: readonly PackedItem3D[] }[]; unfitItems: Item3D[] } {
+function packWalls(items: readonly Item3D[], bin: IBin): { packedBins: { items: readonly PackedItem3D[] }[]; unfitItems: Item3D[]; marks: PackMarks } {
   const packed: PackedItem3D[] = []
   const unfit: Item3D[] = []
   let weight = 0
@@ -196,127 +74,88 @@ function packWalls(items: readonly Item3D[], bin: IBin): { packedBins: { items: 
   const H = bin.height
   const W = bin.depth
 
-  const walls: Wall[] = []
+  const marks: PackMarks = { firstRowEnd: 0, firstFaceEnd: 0 }
 
-  /** 上一面墙的最凸 x 末端（朝车尾），下一面从这起 */
-  const wallEndX = (wall: Wall): number =>
-    wall.layers.reduce((mx, l) => l.cells.reduce((m, c) => Math.max(m, c.position[0] + c.dimension[0]), mx), wall.x0)
+  for (const item of items) {
+    if (weight + item.weight > bin.maxWeight) { unfit.push(item); continue }
+    const orients = orientations(item)
+    let placed: PackedItem3D | null = null
 
-  /**
-   * 把一组同品箱，从当前墙最底层起逐层铺满（每层沿车宽 fillLayerRow）。
-   * 返回装不下的剩余箱（宽度/高度放不下的）。
-   */
-  function packGroupIntoWall(group: Item3D[], wall: Wall): Item3D[] {
-    let remaining = group
-    // 先补现有各层（尤其换品时，上一品可能留了没铺满的层）
-    for (const layer of wall.layers) {
-      if (remaining.length === 0) break
-      const usedW = layer.cells.reduce((s, c) => s + c.dimension[2], 0)
-      if (W - usedW <= GAP_TOL) continue // 这层已铺满
-      const res = fillLayerRow(remaining, W - usedW, wall.x0, layer.y, layer.height, H)
-      for (const p of res.placed) {
-        p.position = [wall.x0, layer.y, usedW + p.position[2]] // 偏移到本层已铺之后
-        layer.cells.push(p)
-        packed.push(p)
-        weight += p.weight
-      }
-      const maxDy = res.placed.reduce((s, p) => Math.max(s, p.dimension[1]), layer.height)
-      layer.height = maxDy
-      remaining = res.rest
+    // 候选放置点：车厢原点 + 每个已放箱的「右上后角」（x 末端 / 顶面 / z 末端）
+    const points: [number, number, number][] = [[0, 0, 0]]
+    for (const p of packed) {
+      points.push([p.position[0] + p.dimension[0], p.position[1], p.position[2]]) // 沿车长往前推
+      points.push([p.position[0], p.position[1] + p.dimension[1], p.position[2]]) // 顶面往上摞
+      points.push([p.position[0], p.position[1], p.position[2] + p.dimension[2]]) // 沿车宽往旁补
     }
-
-    // 剩余箱往上叠新层，逐层铺满
-    while (remaining.length > 0) {
-      const topY = wall.layers.length ? Math.max(...wall.layers.map((l) => l.y + l.height)) : 0
-      if (topY > H - 1) break // 墙已到顶
-      // 开新层：layerH 传 0 表示层高未定，由第一个箱子定层高
-      const res = fillLayerRow(remaining, W, wall.x0, topY, 0, H)
-      if (res.placed.length === 0) break // 一个都放不下，退出（交回上层，可能开新墙）
-      const layer: Layer = { y: topY, height: 0, cells: [] }
-      for (const p of res.placed) {
-        layer.cells.push(p)
-        packed.push(p)
-        weight += p.weight
-      }
-      layer.height = res.placed.reduce((s, p) => Math.max(s, p.dimension[1]), 0)
-      wall.layers.push(layer)
-      remaining = res.rest
+    // 去重 + 排序：更靠里(x 小) > 贴地(y 小) > 靠边(z 小)
+    const uniq: [number, number, number][] = []
+    const seen = new Set<string>()
+    for (const [x, y, z] of points) {
+      const key = `${x}|${y}|${z}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      uniq.push([x, y, z])
     }
-    return remaining
-  }
+    uniq.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
 
-  // 把 items 按品分组（items 已按品连续排序，这里再兜底分组）
-  const groups: { skuId: string; items: Item3D[] }[] = []
-  for (const it of items) {
-    const skuId = String(it.name).split(NAME_SEP)[1] ?? ''
-    const last = groups[groups.length - 1]
-    if (last && last.skuId === skuId) last.items.push(it)
-    else groups.push({ skuId, items: [it] })
-  }
-
-  for (const g of groups) {
-    let groupItems: Item3D[] = []
-    for (const it of g.items) {
-      if (weight + it.weight > bin.maxWeight) unfit.push(it)
-      else groupItems.push(it)
-    }
-
-    while (groupItems.length > 0) {
-      const wall = walls.length ? walls[walls.length - 1] : null
-      if (!wall) {
-        // 第一面墙：x0=0
-        const first = groupItems[0]
-        const orients = orientations(first)
-        const dim = orients.find((d) => d[2] <= W + 0.001 && d[1] <= H + 0.001) ?? orients[0]
-        if (dim[0] > L + 0.001) { unfit.push(...groupItems); break }
-        const layer: Layer = { y: 0, height: dim[1], cells: [] }
-        const box: PackedItem3D = {
-          name: first.name, width: first.width, height: first.height, depth: first.depth,
-          weight: first.weight, position: [0, 0, 0],
-          dimension: [dim[0], dim[1], dim[2]], rotationType: rotationTypeOf(first, dim), sourceItem: first,
+    // 逐个候选点、逐个朝向试放：不越界 + 不与已放箱重叠 + 下方有支撑（贴地或落在箱顶）
+    outer: for (const [px, py, pz] of uniq) {
+      for (const dim of orients) {
+        const [dx, dy, dz] = dim
+        if (px + dx > L + 0.001 || py + dy > H + 0.001 || pz + dz > W + 0.001) continue
+        // 下方必须有支撑：贴地，或落在某个已放箱的顶面上（不允许悬空）
+        let supported = py <= 0.001
+        if (!supported) {
+          for (const q of packed) {
+            const qx0 = q.position[0], qy0 = q.position[1], qz0 = q.position[2]
+            const qx1 = qx0 + q.dimension[0], qy1 = qy0 + q.dimension[1], qz1 = qz0 + q.dimension[2]
+            if (Math.abs(qy1 - py) <= 0.001
+              && px < qx1 + 0.001 && px + dx > qx0 - 0.001
+              && pz < qz1 + 0.001 && pz + dz > qz0 - 0.001) {
+              supported = true
+              break
+            }
+          }
         }
-        layer.cells.push(box)
-        const newWall: Wall = { x0: 0, skuId: g.skuId, layers: [layer] }
-        walls.push(newWall)
-        packed.push(box)
-        weight += first.weight
-        groupItems = groupItems.slice(1)
-        if (groupItems.length > 0) groupItems = packGroupIntoWall(groupItems, newWall)
-        continue
+        if (!supported) continue
+        // 不与已放箱重叠
+        let overlap = false
+        for (const q of packed) {
+          const qx0 = q.position[0], qy0 = q.position[1], qz0 = q.position[2]
+          const qx1 = qx0 + q.dimension[0], qy1 = qy0 + q.dimension[1], qz1 = qz0 + q.dimension[2]
+          if (px < qx1 - 0.001 && px + dx > qx0 + 0.001
+            && py < qy1 - 0.001 && py + dy > qy0 + 0.001
+            && pz < qz1 - 0.001 && pz + dz > qz0 + 0.001) {
+            overlap = true
+            break
+          }
+        }
+        if (overlap) continue
+        placed = {
+          name: item.name, width: item.width, height: item.height, depth: item.depth,
+          weight: item.weight, position: [px, py, pz],
+          dimension: [dx, dy, dz], rotationType: rotationTypeOf(item, dim), sourceItem: item,
+        }
+        break outer
       }
+    }
 
-      // 有墙：尝试把本组箱继续铺进当前墙（换品不换墙，接着上一品没铺满的地方往上/往旁摞）
-      const before = groupItems.length
-      groupItems = packGroupIntoWall(groupItems, wall)
-      if (groupItems.length === 0) break
-      // 还有剩（这面墙放不下了）→ 开新墙
-      if (groupItems.length === before) {
-        // 一个都塞不进当前墙，直接开新墙（避免死循环）
+    if (placed) {
+      // 记录分界：第一个 y>0 的箱（开始往上摞）之前 = 第一行铺完；第一个 x>0 的箱（开始往外扩）之前 = 第一面铺好
+      if (marks.firstRowEnd === 0 && packed.length > 0 && placed.position[1] > 0.001) {
+        marks.firstRowEnd = packed.length
       }
-
-      // 开新墙：x0 = 上一面最凸的箱末端
-      const x0 = wallEndX(wall)
-      const first = groupItems[0]
-      const orients = orientations(first)
-      let dim = orients.find((d) => x0 + d[0] <= L + 0.001 && d[2] <= W + 0.001 && d[1] <= H + 0.001)
-      if (!dim) { unfit.push(...groupItems); break }
-      const layer: Layer = { y: 0, height: dim[1], cells: [] }
-      const box: PackedItem3D = {
-        name: first.name, width: first.width, height: first.height, depth: first.depth,
-        weight: first.weight, position: [x0, 0, 0],
-        dimension: [dim[0], dim[1], dim[2]], rotationType: rotationTypeOf(first, dim), sourceItem: first,
+      if (marks.firstFaceEnd === 0 && packed.length > 0 && placed.position[0] > 0.001) {
+        marks.firstFaceEnd = packed.length
       }
-      layer.cells.push(box)
-      const newWall: Wall = { x0, skuId: g.skuId, layers: [layer] }
-      walls.push(newWall)
-      packed.push(box)
-      weight += first.weight
-      groupItems = groupItems.slice(1)
-      if (groupItems.length > 0) groupItems = packGroupIntoWall(groupItems, newWall)
+      packed.push(placed)
+      weight += item.weight
+    } else {
+      unfit.push(item)
     }
   }
-
-  return { packedBins: [{ items: packed }], unfitItems: unfit }
+  return { packedBins: [{ items: packed }], unfitItems: unfit, marks }
 }
 
 /** 排序来源 */
@@ -367,8 +206,10 @@ export type LoadLine = {
 export type LoadStage = {
   /** 第几个节点（1 起） */
   index: number
+  /** 节点类型：'row'=第一面最底层第一行铺完、'face'=第一面铺好、'sku'=某品装完 */
+  kind: 'row' | 'face' | 'sku'
   skuId: string
-  /** 这个品的名称 */
+  /** 这个品的名称（row/face 节点为阶段名） */
   name: string
   customerName: string
   /** 本品件数 */
@@ -564,6 +405,7 @@ export function solveLoad(
     depth: W,
     maxWeight: truck.maxWeight > 0 ? truck.maxWeight : Number.POSITIVE_INFINITY,
   })
+  const marks = result.marks
 
   const placed: PlacedBox[] = []
   for (const bin of result.packedBins) {
@@ -577,7 +419,7 @@ export function solveLoad(
     }
   }
 
-  /** 按品分期的快照：placed 本身就是装货顺序（同品连续），按品边界累计切片 */
+  /** 按装货进度的快照：两个阶段节点（第一行铺完 / 第一面铺好）+ 按品分期节点 */
   const stages: LoadStage[] = []
   {
     let cursor = 0
@@ -586,9 +428,13 @@ export function solveLoad(
     let mx = 0
     let my = 0
     let mz = 0
-    /** 增量吞入下一片箱，累计统计量，产出该节点快照 */
-    const swallow = (slice: PlacedBox[]) => {
-      for (const p of slice) {
+
+    /** 把 cursor 推进到 end（累计统计量），返回新增的切片 */
+    const swallowTo = (end: number): PlacedBox[] => {
+      const from = cursor
+      const to = Math.min(end, placed.length)
+      for (; cursor < to; cursor++) {
+        const p = placed[cursor]
         const w = Math.max(0.001, p.box.weight)
         wsum += w
         mx += (p.x + p.dx / 2) * w
@@ -596,6 +442,7 @@ export function solveLoad(
         mz += (p.z + p.dz / 2) * w
         usedVol += p.dx * p.dy * p.dz
       }
+      return placed.slice(from, to)
     }
     const linesOfSlice = (slice: PlacedBox[]): LoadLine[] => {
       const m = new Map<string, LoadLine>()
@@ -612,30 +459,51 @@ export function solveLoad(
       }
       return [...m.values()].map((l) => ({ ...l, avgX: l.avgX / l.boxes })).sort((a, b) => a.avgX - b.avgX)
     }
+    const makeStage = (
+      kind: LoadStage['kind'],
+      name: string,
+      skuId: string,
+      customerName: string,
+      slice: PlacedBox[],
+      final: boolean,
+    ): LoadStage => ({
+      index: stages.length + 1,
+      kind,
+      skuId,
+      name,
+      customerName,
+      boxes: slice.length,
+      cumulative: cursor,
+      placed: placed.slice(0, cursor),
+      lines: linesOfSlice(placed.slice(0, cursor)),
+      usage: (usedVol / (L * W * H)) || 0,
+      totalWeight: wsum,
+      center: { x: wsum > 0 ? mx / wsum : L / 2, y: wsum > 0 ? my / wsum : 0 },
+      lateral: wsum > 0 ? mz / wsum - W / 2 : 0,
+      final,
+    })
+
+    // 节点 1：第一面最底层第一行铺完
+    if (marks.firstRowEnd > 0) {
+      const slice = swallowTo(marks.firstRowEnd)
+      stages.push(makeStage('row', '第一行铺完', '', '', slice, false))
+    }
+    // 节点 2：第一面铺好
+    if (marks.firstFaceEnd > 0 && marks.firstFaceEnd > cursor) {
+      const slice = swallowTo(marks.firstFaceEnd)
+      stages.push(makeStage('face', '第一面铺好', '', '', slice, false))
+    }
+
+    // 后续：按品分期（装完某品那一刻）
     for (let k = 0; k < skuOrder.length; k++) {
       const sid = skuOrder[k]
       // 从 cursor 起，连续取属于本品的箱（装货顺序里同品相邻）
       let end = cursor
       while (end < placed.length && placed[end].box.skuId === sid) end++
-      const slice = placed.slice(cursor, end)
-      swallow(slice)
-      cursor = end
+      if (end <= cursor) continue // 该品在前面阶段已吞入，跳过
+      const slice = swallowTo(end)
       const g = groups.find((x) => x.skuId === sid)
-      stages.push({
-        index: k + 1,
-        skuId: sid,
-        name: g?.name ?? sid,
-        customerName: g?.customerName ?? '',
-        boxes: slice.length,
-        cumulative: cursor,
-        placed: placed.slice(0, cursor),
-        lines: linesOfSlice(placed.slice(0, cursor)),
-        usage: (usedVol / (L * W * H)) || 0,
-        totalWeight: wsum,
-        center: { x: wsum > 0 ? mx / wsum : L / 2, y: wsum > 0 ? my / wsum : 0 },
-        lateral: wsum > 0 ? mz / wsum - W / 2 : 0,
-        final: k === skuOrder.length - 1,
-      })
+      stages.push(makeStage('sku', g?.name ?? sid, sid, g?.customerName ?? '', slice, k === skuOrder.length - 1))
     }
   }
 
