@@ -22,11 +22,46 @@
     <div id="root">
       <div
         id="boot"
-        style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#f2f2f7;color:#8e8e93;font-size:14px;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif"
+        style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#f2f2f7;color:#8e8e93;font-size:14px;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;padding:24px;box-sizing:border-box"
       >
-        正在读取本机数据…
+        正在校验访问权限…
       </div>
     </div>
+    <!-- 首屏兜底：如果 JS 没能在 9 秒内挂载（旧缓存 / 模块加载失败 / 网络异常），
+         不再留一块死屏，给出原因和一键清理缓存重来的入口。用普通 script，
+         确保连 module 脚本都加载失败时它仍然能执行。 -->
+    <script>
+      ;(function () {
+        setTimeout(function () {
+          var boot = document.getElementById('boot')
+          if (!boot || !boot.parentNode) return // React 已正常挂载
+          boot.innerHTML =
+            '<div style="max-width:320px;text-align:center;line-height:1.6">' +
+            '<div style="font-size:16px;font-weight:600;color:#3a3a3c;margin-bottom:8px">页面没能加载起来</div>' +
+            '<div style="margin-bottom:18px">多半是手机里存了旧版本缓存。点下面的按钮清理一次就好，数据存在云端不会丢。</div>' +
+            '<button id="boot-reset" style="width:100%;padding:12px;border:0;border-radius:10px;background:#0a84ff;color:#fff;font-size:15px;font-weight:600;font-family:inherit">清理缓存并重试</button>' +
+            '</div>'
+          var btn = document.getElementById('boot-reset')
+          if (btn) {
+            btn.onclick = async function () {
+              btn.disabled = true
+              btn.textContent = '正在清理…'
+              try {
+                if ('serviceWorker' in navigator) {
+                  var regs = await navigator.serviceWorker.getRegistrations()
+                  await Promise.all(regs.map(function (r) { return r.unregister() }))
+                }
+                if (window.caches) {
+                  var keys = await caches.keys()
+                  await Promise.all(keys.map(function (k) { return caches.delete(k) }))
+                }
+              } catch (e) { /* 清不掉也继续刷新 */ }
+              location.reload()
+            }
+          }
+        }, 9000)
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

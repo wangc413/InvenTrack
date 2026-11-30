@@ -1,4 +1,4 @@
-import { palletBoxes, type DB, type Order, type Pallet, type Sku, type Truck } from './store'
+import { CUSTOMER_KLH, palletBoxes, type DB, type Order, type Pallet, type Sku, type Truck } from './store'
 
 /** 件数换算箱数 */
 export function boxify(qty: number, perBox: number) {
@@ -263,6 +263,12 @@ export function layerPlan(sku: Sku): LayerPlan {
   if (sku.id === 'sku-zhongkouxian-2') return jiaoziPlan(sku) // 猪肉香菇烧麦 十个一层
   if (sku.id === 'sku-zhongkouxian-3') return jiaoziPlan(sku) // 50g 糯米烧麦 十个一层
   if (sku.id === 'sku-zhongkouxian-4') return baoPlan(sku) // 70g 糯米烧麦 7 个一层
+  // 蒸来思两个品都按十个一层码（6 竖 + 4 横，同饺子码法）
+  if (sku.customerId === 'c-zhenglaisi') return jiaoziPlan(sku)
+  // 快乐猴糯米鸡、菜团子都 8 个一层（按箱规自动铺排）
+  if (sku.customerId === CUSTOMER_KLH && (/糯米鸡|菜团子/.test(`${sku.name}${sku.shortName}${sku.nick ?? ''}`))) {
+    return rowsPlan(sku, 8)
+  }
   const key = `${sku.name}${sku.shortName}`
   if (/烧麦/.test(key)) return shaomaiPlan(sku)
   if (/饺子|水饺/.test(key)) return jiaoziPlan(sku)

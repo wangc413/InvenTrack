@@ -76,7 +76,8 @@ import zhenglaisi35Top from '../assets/pack/zhenglaisi-35-top.webp'
  * top / side 可选：标签类图片只有正面（如麦田喜/众口鲜等），侧面/顶面走示意箱面。
  * 没列在这里的品（比如菜洋洋、自己新建的）仍然走下面代码画出来的示意箱面。
  */
-const PACK_ART: Record<string, { front: string; side?: string; top?: string }> = {
+/** 有外箱稿的品：设计稿裁出的三张贴图映射。装车视图也复用它，保持和装板一致的包装。 */
+export const PACK_ART: Record<string, { front: string; side?: string; top?: string }> = {
   // 盒马
   'sku-meat': { front: hmMeatFront, side: hmMeatSide, top: hmMeatTop },
   'sku-green': { front: hmGreenFront, side: hmGreenSide, top: hmGreenTop },
@@ -157,7 +158,7 @@ const texLoader = new THREE.TextureLoader()
  * webp 加载失败（老浏览器不支持 / 缓存坏 / 网络拦截）时走 onError 回退，
  * 换成代码画的示意箱面，箱子永远有颜色、不会整块变黑。
  */
-function artTexture(url: string, onError: (tex: THREE.Texture) => void) {
+export function artTexture(url: string, onError: (tex: THREE.Texture) => void) {
   const t = texLoader.load(
     url,
     undefined,
@@ -247,7 +248,7 @@ const FONT = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'
  * 正面（长 × 高）：牛皮底 + 底部品牌色带 + 品名大字 + 规格。
  * 排版按箱面的长宽比缩放，换箱规不会溢出。
  */
-function faceTexture(sku: Sku) {
+export function faceTexture(sku: Sku) {
   const W = 1024
   const ratio = sku.boxH / Math.max(1, sku.boxL)
   const H = Math.max(180, Math.round(W * ratio))
@@ -300,7 +301,7 @@ function faceTexture(sku: Sku) {
  * 侧面（宽 × 高）：品名缩小 + 一块"配料表"小字 + 条码 + 储存条件。
  * 正面是名字，侧面是信息，跟真箱一样一面一功能。
  */
-function sideTexture(sku: Sku) {
+export function sideTexture(sku: Sku) {
   const W = 512
   const ratio = sku.boxH / Math.max(1, sku.boxW)
   const H = Math.max(150, Math.round(W * ratio))
@@ -366,7 +367,7 @@ function sideTexture(sku: Sku) {
  * 顶面（长 × 宽）：牛皮底 + 中缝（两个摇盖合上的痕迹）+ 品名。
  * 不用正方形画，免得贴到 1.2 : 0.8 的箱顶被拉长。
  */
-function topTexture(sku: Sku) {
+export function topTexture(sku: Sku) {
   const W = 512
   const H = Math.max(200, Math.round(W * (sku.boxW / Math.max(1, sku.boxL))))
   const cv = document.createElement('canvas')

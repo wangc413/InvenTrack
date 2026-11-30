@@ -80,9 +80,9 @@ function CustomerSheet({
   )
 }
 
-/* ---------- 页面 ---------- */
+/* ---------- 可嵌入的档案内容（客户分组 + 品项 + 客户管理 + 弹层） ---------- */
 
-export default function Catalog() {
+export function CatalogBody() {
   const db = useDB()
   const [viewing, setViewing] = useState<Sku | null>(null)
   const [custOpen, setCustOpen] = useState(false)
@@ -95,92 +95,96 @@ export default function Catalog() {
 
   return (
     <>
+      {db.customers.map((c) => {
+        const list = db.skus.filter((s) => s.customerId === c.id)
+        return (
+          <section key={c.id}>
+            <div className="group-label">
+              {c.name}
+              <span>{list.length} 个品</span>
+            </div>
+            {list.length === 0 ? (
+              <div className="card card-pad">
+                <div className="hint" style={{ margin: 0 }}>
+                  还没有品项。点下面「客户」里的 + 新增，归到「{c.name}」名下。
+                </div>
+              </div>
+            ) : (
+              <div className="card">
+                {list.map((s) => (
+                  <div className="row" key={s.id} onClick={() => setViewing(s)}>
+                    <span className="pick-swatch" style={{ background: s.accentColor, height: 30 }} />
+                    <div className="grow">
+                      <div className="name">{s.name}</div>
+                      <div className="meta">{s.spec || '无规格'}</div>
+                      <div className="meta">
+                        {s.boxL}×{s.boxW}×{s.boxH} mm · {s.boxWeight} kg/箱
+                      </div>
+                      <div className="meta">
+                        一层 {layerPlan(s).perLayer} 个 · {layerPlan(s).note}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right', flex: '0 0 auto' }}>
+                      <div className="tag info">每箱 {s.perBox} 件</div>
+                      <div className="meta num" style={{ marginTop: 4 }}>
+                        存 {boxText(stockOf(db, s.id), s.perBox)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )
+      })}
+
+      <section>
+        <div className="group-label">
+          客户
+          <span>{db.customers.length} 家</span>
+        </div>
+        <div className="card">
+          {db.customers.map((c) => (
+            <div className="row" key={c.id} onClick={() => openCustomer(c)}>
+              <div className="grow">
+                <div className="name">{c.name}</div>
+              </div>
+              <span className="meta">{db.skus.filter((s) => s.customerId === c.id).length} 个品</span>
+            </div>
+          ))}
+          <div className="row" onClick={() => openCustomer(null)}>
+            <div className="grow">
+              <div className="name" style={{ color: 'var(--primary)' }}>
+                新增客户
+              </div>
+            </div>
+            <Icon name="plus" size={16} />
+          </div>
+        </div>
+      </section>
+
+      <div className="hint">
+        点开品项看它的外箱和体积，对着现场核对。客户可以随时加，装车时填的「收货方」就是这里列出来的这些。
+      </div>
+
+      {viewing && <SkuDetail sku={viewing} onClose={() => setViewing(null)} />}
+      <CustomerSheet open={custOpen} initial={custEditing} onClose={() => setCustOpen(false)} />
+    </>
+  )
+}
+
+/* ---------- 独立页面（老入口保留） ---------- */
+
+export default function Catalog() {
+  return (
+    <>
       <header className="topbar">
         <h1>品项档案</h1>
         <p className="sub">点开品项看它的外箱和规格，对着现场核对</p>
       </header>
-
       <main className="page">
-        {db.customers.map((c) => {
-          const list = db.skus.filter((s) => s.customerId === c.id)
-          return (
-            <section key={c.id}>
-              <div className="group-label">
-                {c.name}
-                <span>{list.length} 个品</span>
-              </div>
-              {list.length === 0 ? (
-                <div className="card card-pad">
-                  <div className="hint" style={{ margin: 0 }}>
-                    还没有品项。点右上角 + 新增，归到「{c.name}」名下。
-                  </div>
-                </div>
-              ) : (
-                <div className="card">
-                  {list.map((s) => (
-                    <div
-                      className="row"
-                      key={s.id}
-                      onClick={() => setViewing(s)}
-                    >
-                      <span className="pick-swatch" style={{ background: s.accentColor, height: 30 }} />
-                      <div className="grow">
-                        <div className="name">{s.name}</div>
-                        <div className="meta">{s.spec || '无规格'}</div>
-                        <div className="meta">
-                          {s.boxL}×{s.boxW}×{s.boxH} mm · {s.boxWeight} kg/箱
-                        </div>
-                        <div className="meta">
-                          一层 {layerPlan(s).perLayer} 个 · {layerPlan(s).note}
-                        </div>
-                      </div>
-                      <div style={{ textAlign: 'right', flex: '0 0 auto' }}>
-                        <div className="tag info">每箱 {s.perBox} 件</div>
-                        <div className="meta num" style={{ marginTop: 4 }}>
-                          存 {boxText(stockOf(db, s.id), s.perBox)}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )
-        })}
-
-        <section>
-          <div className="group-label">
-            客户
-            <span>{db.customers.length} 家</span>
-          </div>
-          <div className="card">
-            {db.customers.map((c) => (
-              <div className="row" key={c.id} onClick={() => openCustomer(c)}>
-                <div className="grow">
-                  <div className="name">{c.name}</div>
-                </div>
-                <span className="meta">{db.skus.filter((s) => s.customerId === c.id).length} 个品</span>
-              </div>
-            ))}
-            <div className="row" onClick={() => openCustomer(null)}>
-              <div className="grow">
-                <div className="name" style={{ color: 'var(--primary)' }}>
-                  新增客户
-                </div>
-              </div>
-              <Icon name="plus" size={16} />
-            </div>
-          </div>
-        </section>
-
-        <div className="hint">
-          点开品项看它的外箱和体积，对着现场核对。客户可以随时加，装车时填的「收货方」就是这里列出来的这些。
-        </div>
+        <CatalogBody />
       </main>
-
-      {viewing && <SkuDetail sku={viewing} onClose={() => setViewing(null)} />}
-
-      <CustomerSheet open={custOpen} initial={custEditing} onClose={() => setCustOpen(false)} />
     </>
   )
 }

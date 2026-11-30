@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Box3D from '../components/Box3D'
 import { Icon, Stepper, toast } from '../components/UI'
+import SmartLoad from './SmartLoad'
+import { recognizeBill, type OcrFields, type OcrStage } from '../lib/ocr'
+import { matchCustomer, matchSkuGlobal } from '../lib/match'
 import {
   PALLET_H,
   fmt,
@@ -43,6 +46,15 @@ import {
 } from '../lib/store'
 
 export type PalletSpec3D = { no: string; sku: Sku; layers: number; perLayer: number; topCount: number }
+
+/** 单号识别的真实阶段（不是估的百分比，走到哪一步亮哪一步） */
+const OCR_STEPS: { key: OcrStage; label: string }[] = [
+  { key: 'read', label: '读取照片' },
+  { key: 'compress', label: '本地处理' },
+  { key: 'connect', label: '连接服务' },
+  { key: 'recognize', label: '识别内容' },
+  { key: 'parse', label: '整理结果' },
+]
 
 /**
  * 图标按钮，点一下先进入待确认状态（变红、出「确认」二字），再点一下才真正执行。
@@ -326,6 +338,96 @@ function NewOrderForm({
   const [planRows, setPlanRows] = useState<PlanRow[]>([emptyRow()])
   /** 收货方下拉弹层开关 */
   const [customerOpen, setCustomerOpen] = useState(false)
+  /** 正在识别单号照片 */
+  const [ocrBusy, setOcrBusy] = useState(false)
+  /** 识别走到哪一步了 */
+  const [ocrStage, setOcrStage] = useState<OcrStage>('read')
+  /** 已经浮现出来的字段（值可能还在写） */
+  const [ocrFields, setOcrFields] = useState<OcrFields | null>(null)
+  /** 识别偏慢：给出「先手动填写」的出口 */
+  const [ocrSlow, setOcrSlow] = useState(false)
+  /** 用户主动放弃这次识别：结果回来也不再填表 */
+  const ocrSkipRef = useRef(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  /** 放弃识别，直接手填（识别请求仍在后台跑完，但结果丢弃） */
+  const skipOcr = () => {
+    ocrSkipRef.current = true
+    setOcrBusy(false)
+    setOcrSlow(false)
+    toast('已跳过识别，可以手动填写')
+  }
+
+  /** 上传单号照片 → 识别 → 直接填入表单（用户可改） */
+  const onPickBill = async (file: File) => {
+    setOcrBusy(true)
+    setOcrStage('read')
+    setOcrFields(null)
+    setOcrSlow(false)
+    ocrSkipRef.current = false
+    // 15 秒还没出结果，说明服务或网络偏慢，先把「先手填」这条路打开
+    const slowTimer = window.setTimeout(() => setOcrSlow(true), 15000)
+    try {
+      const r = await recognizeBill(file, (p) => {
+        if (ocrSkipRef.current) return
+        setOcrStage(p.stage)
+        setOcrFields(p.fields)
+      })
+      // 用户已选择手动填写：丢掉这次结果，不要覆盖他正在填的表
+      if (ocrSkipRef.current) return
+      // 1) 收货地址：原样填入
+      if (r.address) setDestination(r.address)
+
+      // 2) 先定收货方：用 OCR 识别的「客户名」匹配系统客户。
+      //    匹配不到 = 客户未建档，收货方留空让用户手选，同时提示去档案补。
+      const custMatch = r.customer ? matchCustomer(db.customers, r.customer) : null
+      const matchedCustIds: string[] = custMatch ? [custMatch.id] : []
+      if (matchedCustIds.length > 0) setCustomerIds(matchedCustIds)
+
+      // 3) 商品明细：只在「已确定的收货方名下」匹配品，避免跨品牌串到别的客户。
+      //    客户没建档时（matchedCustIds 为空）不硬配，品留空让用户手选。
+      const scopedSkus = matchedCustIds.length > 0 ? skusOfCustomers(db, matchedCustIds) : []
+      const rows: PlanRow[] = []
+      for (const line of r.lines) {
+        const sku = scopedSkus.length > 0 ? matchSkuGlobal(scopedSkus, line.name, line.spec) : null
+        rows.push({
+          key: rowKey(),
+          skuId: sku ? sku.id : '',
+          prodDate: line.batch,
+          boxes: line.qty > 0 ? String(line.qty) : '',
+        })
+      }
+      if (rows.length > 0) setPlanRows(rows)
+      else setPlanRows([emptyRow()])
+
+      const got = [
+        r.customer ? `收货方：${r.customer}` : '',
+        r.address ? '收货地址' : '',
+        rows.length ? `${rows.length} 个品` : '',
+        matchedCustIds.length ? `锁定 ${matchedCustIds.length} 个品牌` : '',
+        custMatch ? '' : (r.customer ? '（该客户未建档，请先到档案添加）' : ''),
+      ]
+        .filter(Boolean)
+        .join('、')
+      toast(got ? `已识别：${got}，请核对` : '没识别出有效内容，请手动填写')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      // 云端识别：失败多为未登录 / 网络 / 额度问题，把真实原因透出来
+      if (/sign|login|未登录|auth|401|session/i.test(msg)) {
+        toast('请先到「数据」页登录后再识别')
+      } else if (/quota|额度|余额|limit|429/i.test(msg)) {
+        toast('识别额度用完了，请稍后再试')
+      } else if (/fetch|network|http|timeout|失败|failed/i.test(msg)) {
+        toast('网络异常，识别失败，请重试')
+      } else {
+        toast('识别失败，请手动填写或换一张更清晰的照片')
+      }
+      console.error('[OCR] 识别失败：', err)
+    } finally {
+      window.clearTimeout(slowTimer)
+      setOcrBusy(false)
+    }
+  }
 
   /** 切换某个收货方：勾上/取消。取消一个收货方时，把它名下的品清掉，免得串货 */
   const toggleCustomer = (id: string) => {
@@ -384,7 +486,99 @@ function NewOrderForm({
           <h1>新建车次</h1>
         </header>
 
-        <div className="card card-pad">
+        <button
+          type="button"
+          className="ocr-upload"
+          disabled={ocrBusy}
+          onClick={() => fileRef.current?.click()}
+        >
+          <Icon name="scan" size={18} />
+          {ocrBusy ? '正在识别…' : '上传单号照片，自动填单'}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) onPickBill(f)
+            e.target.value = ''
+          }}
+        />
+
+        {ocrBusy &&
+          (() => {
+            const curIdx = Math.max(
+              0,
+              OCR_STEPS.findIndex((s) => s.key === ocrStage),
+            )
+            const ef: OcrFields = ocrFields ?? {
+              customer: '',
+              address: '',
+              date: '',
+              billNo: '',
+              lineCount: 0,
+            }
+            const hasFields = !!(ef.customer || ef.address || ef.date || ef.lineCount)
+            return (
+              <div className="ocr-progress">
+                <div className="ocr-steps">
+                  {OCR_STEPS.map((s, i) => (
+                    <span
+                      key={s.key}
+                      className={`ocr-step${i < curIdx ? ' done' : ''}${i === curIdx ? ' cur' : ''}`}
+                    >
+                      <i>{i < curIdx ? '✓' : i + 1}</i>
+                      {s.label}
+                    </span>
+                  ))}
+                </div>
+
+                {hasFields ? (
+                  <div className="ocr-fields">
+                    {ef.customer && (
+                      <div className="ocr-field">
+                        <span>收货方</span>
+                        <b>{ef.customer}</b>
+                      </div>
+                    )}
+                    {ef.address && (
+                      <div className="ocr-field">
+                        <span>收货地址</span>
+                        <b>{ef.address}</b>
+                      </div>
+                    )}
+                    {ef.date && (
+                      <div className="ocr-field">
+                        <span>单据日期</span>
+                        <b>{ef.date}</b>
+                      </div>
+                    )}
+                    {ef.lineCount > 0 && (
+                      <div className="ocr-field">
+                        <span>商品明细</span>
+                        <b>已识别 {ef.lineCount} 行</b>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="ocr-wait">模型正在看图，识别到内容会一条条出现在这里</div>
+                )}
+
+                {ocrSlow && (
+                  <div className="ocr-slow">
+                    <span>比平时慢一些，可以边等边先填下面的内容</span>
+                    <button type="button" className="ocr-skip" onClick={skipOcr}>
+                      先手动填写
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
+
+        <div className="card card-pad" style={{ marginTop: 8 }}>
           <input
             className="input"
             value={destination}
@@ -1320,6 +1514,9 @@ export default function Load() {
           </button>
         </header>
 
+        {/* 智能装车：直接读要货计划，进来就看到整车装好的方案（节点回看） */}
+        <SmartLoad order={draft} />
+
         {sum && (
           <div className="stat-cards">
             <div>
@@ -1387,11 +1584,13 @@ export default function Load() {
 
         <div className="section-head">
           <span>已上车 {draft.pallets.length} 板</span>
-          {draft.pallets.length > 0 && (
-            <button className="link-btn" onClick={() => setViewerOpen(true)}>
-              看整车 3D
-            </button>
-          )}
+          <span className="section-head-ops">
+            {draft.pallets.length > 0 && (
+              <button className="link-btn" onClick={() => setViewerOpen(true)}>
+                看整车 3D
+              </button>
+            )}
+          </span>
         </div>
 
         {draft.pallets.map((p) => {

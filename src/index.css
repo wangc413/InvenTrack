@@ -264,6 +264,30 @@ button:active {
   align-items: center;
   justify-content: center;
   height: 24px;
+  position: relative;
+}
+
+/* 待审批红点：挂在「数据」tab 的图标右上角 */
+.tab-badge {
+  position: absolute;
+  top: -5px;
+  right: -11px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--danger, #e5484d);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--card, #fff);
+}
+
+.member-anchor {
+  scroll-margin-top: 12px;
 }
 
 /* ---------- 分组卡片 ---------- */
@@ -1058,13 +1082,22 @@ textarea.input {
 
 .flow-row {
   display: grid;
-  grid-template-columns: 76px 34px auto 1fr;
+  grid-template-columns: 68px 32px auto 1fr auto;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 12px;
   letter-spacing: 0;
   color: var(--sub);
   padding: 6px 0;
+}
+.flow-actor {
+  color: var(--faint);
+  font-size: 11px;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
 }
 .flow-row + .flow-row {
   border-top: 0.5px solid var(--line);
@@ -1595,6 +1628,12 @@ textarea.input {
   font-size: 12.5px;
   color: var(--sub);
   font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.rec-shipper {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 11.5px;
 }
 
 .chip-mini {
@@ -3221,4 +3260,1518 @@ textarea.input {
   padding-top: 4px;
   padding-bottom: 4px;
 }
+
+/* ---------- 上传单号照片入口 ---------- */
+.ocr-upload {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: calc(100% - 32px);
+  margin: 0 16px;
+  padding: 13px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--primary);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.ocr-upload:active {
+  background: var(--fill);
+}
+
+.ocr-upload:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ocr-upload svg {
+  color: var(--sub);
+}
+
+/* ---------- 单号识别进度：真实阶段 + 已识别字段逐个浮现 ---------- */
+
+.ocr-progress {
+  margin: 8px 16px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.ocr-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.ocr-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  letter-spacing: 0;
+}
+
+.ocr-step i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--faint);
+  font-size: 10px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.ocr-step.done {
+  color: var(--sub);
+}
+
+.ocr-step.done i {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.ocr-step.cur {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.ocr-step.cur i {
+  background: var(--primary);
+  color: var(--card);
+  animation: ocr-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes ocr-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.ocr-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.ocr-field {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.ocr-field span {
+  flex: 0 0 60px;
+  color: var(--faint);
+}
+
+.ocr-field b {
+  font-weight: 500;
+  color: var(--text);
+  word-break: break-all;
+  animation: ocr-in 0.22s ease-out;
+}
+
+@keyframes ocr-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ocr-wait {
+  margin-top: 10px;
+  font-size: 12.5px;
+  letter-spacing: 0;
+  color: var(--faint);
+}
+
+.ocr-slow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--warn);
+}
+
+.ocr-skip {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ocr-step.cur i,
+  .ocr-field b {
+    animation: none;
+  }
+}
+
+/* ---------- 登录：微信扫码为主，手机号短信为备用 ---------- */
+
+.login-wechat-main {
+  margin-top: 14px;
+}
+
+.login-alt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.login-alt button {
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.login-alt button:active {
+  opacity: 0.6;
+}
+
+.login-sep {
+  color: var(--faint);
+}
+
+/* 手机端提示：说明微信扫码需要第二台设备 */
+.login-hint {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.login-hint strong {
+  font-weight: 600;
+}
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.login-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+  background: var(--bg-elevated);
+  border-radius: 22px 22px 0 0;
+  padding: 14px 22px calc(28px + env(safe-area-inset-bottom));
+  animation: modalUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes modalUp {
+  from {
+    transform: translateY(60px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.login-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  margin: 0 auto 20px;
+}
+
+.login-close {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--sub);
+  font-size: 21px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.login-title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  color: var(--text);
+}
+
+.login-sub {
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 6px;
+  margin-bottom: 26px;
+  line-height: 1.5;
+}
+
+.login-field {
+  margin-bottom: 18px;
+}
+
+.login-field label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub);
+  margin-bottom: 8px;
+}
+
+/* 整行输入框：左右元素固定，input 占满剩余空间且绝不塌缩 */
+.login-control {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 54px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--fill);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.login-control:focus-within {
+  background: var(--bg-elevated);
+  border-color: var(--primary);
+}
+
+.login-prefix {
+  flex: 0 0 auto;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.2px;
+}
+
+.login-divider-v {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 20px;
+  background: var(--line-strong);
+  margin: 0 13px;
+}
+
+.login-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 17px;
+  letter-spacing: -0.2px;
+  font-family: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* 浏览器自动填充（验证码 / 手机号）会强加一层淡黄底，且优先级高于
+   background: transparent。这里用与输入框容器一致的白底把它盖掉，
+   同时保留文字与光标颜色，避免那块突兀的黄斑。 */
+.login-input:-webkit-autofill,
+.login-input:-webkit-autofill:hover,
+.login-input:-webkit-autofill:focus,
+.login-input:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-elevated) inset;
+  box-shadow: 0 0 0 1000px var(--bg-elevated) inset;
+  caret-color: var(--text);
+  transition: background-color 100000s ease-in-out 0s;
+}
+
+.login-input:autofill {
+  background-color: var(--bg-elevated);
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+}
+
+/* 自动填充时让整行容器与输入框同色，边缘不留色差 */
+.login-control:has(.login-input:-webkit-autofill),
+.login-control:has(.login-input:autofill) {
+  background: var(--bg-elevated);
+  border-color: var(--primary);
+}
+
+.login-input::placeholder {
+  color: var(--faint);
+}
+
+.login-clear {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-left: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill-strong);
+  color: var(--sub);
+  font-size: 15px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* 验证码按钮：纯文字、宽度自适应，不占输入框空间 */
+.login-code-btn {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 88px;
+  margin-left: 12px;
+  padding: 0 0 0 13px;
+  border: 0;
+  border-left: 1px solid var(--line-strong);
+  background: none;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.login-code-btn:disabled {
+  color: var(--faint);
+  font-weight: 400;
+  cursor: default;
+}
+
+.login-submit {
+  margin-top: 8px;
+}
+
+.login-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.login-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 6px 4px;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.login-switch button:disabled {
+  opacity: 0.4;
+}
+
+.login-note {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+
+/* ---------- 准入闸门（登录 / 未授权） ---------- */
+
+.gate {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.gate-card {
+  width: 100%;
+  max-width: 400px;
+}
+
+.gate-splash {
+  font-size: 14px;
+  color: var(--faint);
+}
+
+.gate-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 32px;
+}
+
+.gate-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.gate-name {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.gate-tag {
+  font-size: 11px;
+  color: var(--faint);
+  margin-top: 2px;
+}
+
+.gate-title {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+  margin: 0 0 8px;
+}
+
+.gate-sub {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--sub);
+  margin: 0 0 28px;
+}
+
+.gate-main {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 50px;
+}
+
+.gate-alt {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--sub);
+  flex-wrap: wrap;
+}
+
+.gate-alt button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 13px;
+  color: var(--sub);
+  text-decoration: underline;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.gate-alt button:disabled {
+  opacity: 0.4;
+}
+
+.gate-sep {
+  color: var(--faint);
+}
+
+.gate-foot {
+  margin-top: 32px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.gate-foot button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--faint);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.gate-foot button:disabled {
+  opacity: 0.4;
+}
+
+.gate-note {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+
+.gate-account {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 2px 14px;
+  margin-bottom: 20px;
+}
+
+.gate-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.gate-account-row:last-child {
+  border-bottom: 0;
+}
+
+.gate-account-row span {
+  color: var(--sub);
+  flex-shrink: 0;
+}
+
+.gate-account-row b {
+  font-weight: 400;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gate-uid {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.gate-nickname {
+  margin: -6px 0 18px;
+}
+
+.gate-nickname label {
+  display: block;
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.gate-nickname label span {
+  color: var(--faint);
+  font-size: 12px;
+  margin-left: 4px;
+}
+
+.gate-nickname-input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.gate-pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.gate-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  animation: gatePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes gatePulse {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 数据页：当前账号一行 */
+.account-line {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/* 成员管理 */
+.member-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 10px;
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.member-btn {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  height: 32px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+
+.member-btn.danger {
+  color: var(--danger);
+}
+
+.member-pending-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.member-rename-link {
+  margin-left: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.member-rename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.member-rename-input {
+  flex: 1 1 120px;
+  min-width: 100px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* ============================================================
+   发车日报 · 日期筛选 + 日历 + 按天分组
+   ============================================================ */
+
+.report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 6px 2px 10px;
+}
+
+.report-range {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.4px;
+}
+
+.cal-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cal-trigger:active {
+  background: var(--fill);
+}
+
+.range-chips {
+  display: flex;
+  gap: 7px;
+  margin: 0 2px 12px;
+}
+
+.range-chips button {
+  flex: 1;
+  padding: 7px 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.range-chips button.on {
+  background: var(--primary);
+  color: var(--card);
+}
+
+.report-stat {
+  padding: 4px 16px;
+}
+
+.day-group {
+  margin-top: 18px;
+}
+
+.day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 4px 8px;
+  padding-bottom: 6px;
+  border-bottom: 0.5px solid var(--line);
+}
+
+.day-head > span:first-child {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.day-sum {
+  font-size: 12px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 日历弹层 */
+.cal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.cal-pop {
+  width: 100%;
+  max-width: 380px;
+  background: var(--card);
+  border-radius: 18px;
+  padding: 16px;
+}
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.cal-head b {
+  flex: 1;
+  text-align: center;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.cal-head button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.cal-head .cal-close {
+  font-size: 14px;
+  background: transparent;
+  color: var(--sub);
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.cal-week {
+  margin-bottom: 6px;
+}
+
+.cal-week span {
+  text-align: center;
+  font-size: 12px;
+  color: var(--sub);
+  padding: 4px 0;
+}
+
+.cal-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: 46px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+}
+
+.cal-cell.today .cal-num {
+  color: var(--tint, var(--primary));
+  font-weight: 700;
+}
+
+.cal-cell.picked {
+  background: var(--primary);
+  color: var(--card);
+}
+
+.cal-num {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.cal-cars {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--ok);
+}
+
+.cal-cell.picked .cal-cars {
+  color: var(--card);
+}
+
+.cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--line);
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.cal-foot button {
+  flex: 0 0 auto;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ---------- 智能装车 ---------- */
+
+.section-head-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.smart-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #0a66c2 !important;
+  font-weight: 700 !important;
+}
+
+.smart-load {
+  padding-bottom: 28px;
+}
+
+.sl-sec-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+
+.sl-sec-title em {
+  font-size: 11px;
+  font-weight: 400;
+  font-style: normal;
+  color: var(--sub);
+  text-align: right;
+}
+
+.sl-dims {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.sl-dims label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.sl-dims .input {
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  font-size: 14px;
+}
+
+.sl-dims em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.sl-modes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sl-mode-hint {
+  margin: 9px 0 12px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.sl-order {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sl-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--fill);
+  font-size: 13px;
+}
+
+.sl-order-row.dragging {
+  opacity: 0.45;
+}
+
+.sl-grip {
+  color: var(--sub);
+  font-size: 13px;
+  letter-spacing: -2px;
+  cursor: grab;
+  user-select: none;
+}
+
+.sl-order-no {
+  flex: 0 0 20px;
+  height: 20px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--card);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sl-order-name {
+  flex: 1 1 auto;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-order-cust,
+.sl-order-boxes {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.sl-order-ops {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.sl-order-ops button {
+  width: 26px;
+  height: 26px;
+  border: 0.5px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.sl-order-ops button:disabled {
+  opacity: 0.35;
+}
+
+.sl-auto-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sl-auto-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.sl-auto-item b {
+  display: inline-block;
+  min-width: 17px;
+  height: 17px;
+  line-height: 17px;
+  text-align: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--card);
+  font-size: 10px;
+}
+
+.sl-auto-item em {
+  font-style: normal;
+  color: var(--sub);
+  font-size: 11px;
+}
+
+.sl-run {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.sl-result-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 18px 2px 10px;
+}
+
+.sl-result-head b {
+  font-size: 16px;
+  color: var(--text);
+}
+
+.sl-result-head span {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.sl-3d-card {
+  margin-top: 10px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.truck3d {
+  width: 100%;
+  height: 360px;
+  background: radial-gradient(circle at 50% 35%, #fafbff 0%, #e9eef5 100%);
+}
+
+.sl-3d-tip {
+  padding: 9px 12px;
+  border-top: 0.5px solid var(--line);
+  font-size: 11px;
+  color: var(--sub);
+  text-align: center;
+}
+
+.sl-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.sl-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(163, 82, 0, 0.09);
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sl-warning-mark {
+  flex: 0 0 17px;
+  height: 17px;
+  line-height: 17px;
+  text-align: center;
+  border-radius: 50%;
+  background: var(--warn);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sl-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 0.5px solid var(--line);
+}
+
+.sl-line-no {
+  flex: 0 0 20px;
+  height: 20px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--sub);
+  font-size: 11px;
+}
+
+.sl-line-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sl-line-main b {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.sl-line-main em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.sl-line-boxes {
+  flex: 0 0 auto;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sl-line-total {
+  padding-top: 11px;
+  font-size: 12px;
+  color: var(--sub);
+  text-align: right;
+}
+
+/* 本车装箱总表 */
+.sl-total-list {
+  display: flex;
+  flex-direction: column;
+}
+.sl-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 0.5px solid var(--line);
+}
+.sl-total-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sl-total-main b {
+  font-size: 13px;
+  color: var(--text);
+}
+.sl-total-main em {
+  font-size: 11px;
+  color: var(--sub);
+  font-style: normal;
+}
+.sl-total-boxes {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+}
+.sl-total-foot {
+  padding-top: 11px;
+  font-size: 12px;
+  color: var(--sub);
+  text-align: right;
+}
+.sl-total-foot b {
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* 自动计算提示 */
+.sl-calc-note {
+  padding: 2px 4px 10px;
+  font-size: 12px;
+  color: var(--sub);
+  text-align: center;
+}
+
+/* 装车进度·时间节点 */
+.sl-stages {
+  padding: 0 0 2px;
+}
+.sl-stage-track {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.sl-stage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  text-align: left;
+  color: var(--text);
+}
+.sl-stage.on {
+  border-color: var(--primary);
+  background: var(--fill);
+}
+.sl-stage-no {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--secondary);
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sl-stage.on .sl-stage-no {
+  background: var(--primary);
+  color: var(--card);
+}
+.sl-stage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sl-stage-body b {
+  font-size: 13px;
+  color: var(--text);
+}
+.sl-stage-body em {
+  font-size: 11px;
+  color: var(--sub);
+  font-style: normal;
+}
+
+/* 智能装车 · 嵌入车次详情页版本 */
+.smart-embed {
+  margin-bottom: 14px;
+}
+
+.sl-embed-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sl-embed-head .sl-sec-title {
+  margin-bottom: 0;
+  flex: 1 1 auto;
+}
+
+.sl-setting-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sl-settings {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--line);
+}
+
+.sl-sub-card {
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 0.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--fill, transparent);
+}
+
+.sl-sub-card:last-child {
+  margin-bottom: 0;
+}
+
+.sl-sub-card .sl-sec-title {
+  font-size: 14px;
+}
+
+.sl-no-plan {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fill, transparent);
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.sl-no-plan svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+@media (max-width: 420px) {
+  .sl-dims {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .truck3d {
+    height: 300px;
+  }
+  .sl-order-cust {
+    display: none;
+  }
+  .sl-embed-head {
+    flex-direction: column;
+  }
+  .sl-setting-toggle {
+    align-self: flex-start;
+  }
+}
+
 

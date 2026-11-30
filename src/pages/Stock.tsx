@@ -268,6 +268,9 @@ export default function Stock() {
                                       {moveText(m.qty, sku.perBox)}
                                     </span>
                                     <span className="flow-ref">{m.ref}</span>
+                                    <span className="flow-actor" title={m.actorName || '历史数据'}>
+                                      {m.actorName || '历史'}
+                                    </span>
                                   </div>
                                 ))
                               )}
@@ -426,10 +429,10 @@ export default function Stock() {
             onClick={() => {
               const batch = db.batches.find((b) => b.id === sheet.batchId)
               if (!batch) return
-              if (confirm(`删除批次 ${batch.batchNo}？这会连同它的所有流水一起删除，不可撤销。`)) {
+              if (confirm(`删除批次 ${batch.batchNo}？这批货会从库存移除，但历史流水和操作人保留可查。`)) {
                 removeBatch(batch.id)
                 closeSheet()
-                toast('批次已删除')
+                toast('批次已移除，历史流水已保留')
               }
             }}
           >

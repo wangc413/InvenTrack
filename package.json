@@ -10,12 +10,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tencent-ai/workbuddy-cloud-sdk": "^0.1.4-dev.ca27990.202610161713",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
+    "binpackingjs": "^4.1.0",
     "exceljs": "^4.4.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0",
     "three": "^0.170.0"
   },
   "devDependencies": {

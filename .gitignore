@@ -11,7 +11,12 @@ node_modules
 node_modules.bak
 dist
 dist-ssr
+dist-verify*
+dist-check*
 *.local
+
+# OCR 运行时从 CDN/tessdata 拉取，根目录这个 42MB 未压缩包不提交
+chi_sim.traineddata
 
 # Editor directories and files
 .vscode/*
@@ -29,3 +34,9 @@ dist-ssr
 .workbuddy/shots/
 .workbuddy/*.mjs
 .workbuddy/memory/
+.edgeprofile/
+gate-*.png
+
+# 发布相关（不提交）
+.wbapp_*.genie
+.workbuddy/applications.yaml

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { isSignedIn, loadSnapshot, saveSnapshot } from './cloud'
 
 /** 客户 / 收货方：盒马、快乐猴、菜洋洋……可自行增补 */
 export type Customer = {
@@ -45,6 +46,8 @@ export type Batch = {
   /** 生产日期 YYYY-MM-DD —— 发货时按这个日期选货 */
   prodDate: string
   createdAt: number
+  /** 软删除标记：删批次只打标、保留流水，历史可追溯 */
+  removed?: boolean
 }
 
 export type MoveType = 'in' | 'out' | 'return' | 'adjust'
@@ -67,6 +70,10 @@ export type Move = {
   note: string
   /** 已被撤销过：避免“发车→撤销→再发车→再撤销”时把库存补两次 */
   voided?: boolean
+  /** 责任到人：操作者账号 uid（系统标识），历史流水为空 */
+  actorUid?: string
+  /** 责任到人：操作当时的显示名快照，改昵称后历史仍显示当时的名字 */
+  actorName?: string
 }
 
 /**
@@ -115,6 +122,8 @@ export type Order = {
   plan?: PlanLine[]
   /** 预约装车计划：提前填好收货地/收货方/品/箱数，暂不装板，等正式装车再点卡片开始 */
   scheduled?: boolean
+  /** 智能装车：用户手动安排的装货顺序（skuId 列表，先=先装=车厢最里） */
+  loadOrder?: string[]
 }
 
 export type Truck = {
@@ -158,6 +167,33 @@ export type DB = {
 const KEY = 'inventrack.v1'
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+
+/**
+ * 责任到人：当前操作者。由准入闸门在放行后注入，登出时清空。
+ * 只放内存、不写库——写库的是每条流水上的 actorUid/actorName 快照。
+ */
+let actor: { uid: string; name: string } | null = null
+
+/** 注入当前操作者（登录放行后调用） */
+export function setActor(uid: string, name: string) {
+  actor = { uid, name }
+}
+
+/** 清空当前操作者（登出时调用） */
+export function clearActor() {
+  actor = null
+}
+
+/** 给一条新流水盖上操作者责任标记 */
+function stamp<T extends Omit<Move, 'id' | 'at'> & { at?: number }>(move: T): Move {
+  return {
+    ...move,
+    id: uid(),
+    at: move.at ?? Date.now(),
+    actorUid: actor?.uid,
+    actorName: actor?.name,
+  }
+}
 
 /** n 天前的日期，YYYY-MM-DD */
 const daysAgo = (n: number) => {
@@ -920,11 +956,21 @@ export type StorageInfo = {
   chars: number
   /** 最近一次落盘时间 */
   savedAt: number
+  /** 最近一次从云端拉取成功的时间 */
+  lastSyncAt: number
   /** 浏览器是否同意了“长期保留数据” */
   persisted: boolean
 }
 
-let info: StorageInfo = { mode: 'local', ready: false, error: '', chars: 0, savedAt: 0, persisted: false }
+let info: StorageInfo = {
+  mode: 'local',
+  ready: false,
+  error: '',
+  chars: 0,
+  savedAt: 0,
+  lastSyncAt: 0,
+  persisted: false,
+}
 const infoListeners = new Set<() => void>()
 const emitInfo = () => {
   info = { ...info }
@@ -935,18 +981,40 @@ let idb: IDBDatabase | null = null
 
 function openIdb(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
+    let done = false
+    const finish = (v: IDBDatabase | null) => {
+      if (done) return
+      done = true
+      resolve(v)
+    }
+    // 兜底：某些浏览器（尤其 Safari + Service Worker）IndexedDB 可能一直 pending，
+    // 既不 success 也不 error/blocked，导致应用永远卡在启动占位。超时即回退到缓存模式。
+    const timer = setTimeout(() => finish(null), 1500)
     try {
-      if (typeof indexedDB === 'undefined') return resolve(null)
+      if (typeof indexedDB === 'undefined') {
+        clearTimeout(timer)
+        return finish(null)
+      }
       const req = indexedDB.open(IDB_NAME, 1)
       req.onupgradeneeded = () => {
         const db = req.result
         if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE)
       }
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => resolve(null)
-      req.onblocked = () => resolve(null)
+      req.onsuccess = () => {
+        clearTimeout(timer)
+        finish(req.result)
+      }
+      req.onerror = () => {
+        clearTimeout(timer)
+        finish(null)
+      }
+      req.onblocked = () => {
+        clearTimeout(timer)
+        finish(null)
+      }
     } catch {
-      resolve(null)
+      clearTimeout(timer)
+      finish(null)
     }
   })
 }
@@ -954,12 +1022,26 @@ function openIdb(): Promise<IDBDatabase | null> {
 function idbGet(key: string): Promise<unknown> {
   return new Promise((resolve) => {
     if (!idb) return resolve(null)
+    let done = false
+    const finish = (v: unknown) => {
+      if (done) return
+      done = true
+      resolve(v)
+    }
+    const timer = setTimeout(() => finish(null), 1500)
     try {
       const req = idb.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key)
-      req.onsuccess = () => resolve(req.result ?? null)
-      req.onerror = () => resolve(null)
+      req.onsuccess = () => {
+        clearTimeout(timer)
+        finish(req.result ?? null)
+      }
+      req.onerror = () => {
+        clearTimeout(timer)
+        finish(null)
+      }
     } catch {
-      resolve(null)
+      clearTimeout(timer)
+      finish(null)
     }
   })
 }
@@ -967,14 +1049,31 @@ function idbGet(key: string): Promise<unknown> {
 function idbSet(key: string, value: unknown): Promise<boolean> {
   return new Promise((resolve) => {
     if (!idb) return resolve(false)
+    let done = false
+    const finish = (v: boolean) => {
+      if (done) return
+      done = true
+      resolve(v)
+    }
+    const timer = setTimeout(() => finish(false), 1500)
     try {
       const tx = idb.transaction(IDB_STORE, 'readwrite')
       tx.objectStore(IDB_STORE).put(value, key)
-      tx.oncomplete = () => resolve(true)
-      tx.onerror = () => resolve(false)
-      tx.onabort = () => resolve(false)
+      tx.oncomplete = () => {
+        clearTimeout(timer)
+        finish(true)
+      }
+      tx.onerror = () => {
+        clearTimeout(timer)
+        finish(false)
+      }
+      tx.onabort = () => {
+        clearTimeout(timer)
+        finish(false)
+      }
     } catch {
-      resolve(false)
+      clearTimeout(timer)
+      finish(false)
     }
   })
 }
@@ -1039,6 +1138,9 @@ export async function initStore() {
       /* 忽略 */
     }
   })()
+
+  // 已登录时，从云端拉取最新整库快照，覆盖本地缓存，实现多人同步
+  void pullFromCloud()
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -1060,6 +1162,8 @@ async function persist() {
   if (info.mode === 'idb') {
     if (writing) {
       pendingWrite = true
+      // 即便本地在写，也要把云端快照推上去（不能因为 IndexedDB 忙就跳过同步）
+      pushCloudSnapshot(data)
       return
     }
     writing = true
@@ -1069,14 +1173,16 @@ async function persist() {
     if (!ok) {
       info = { ...info, error: '写入失败，请立即去「我的」导出备份' }
       emitInfo()
-      return
+    } else {
+      info.savedAt = Date.now()
+      emitInfo()
     }
-    info.savedAt = Date.now()
-    emitInfo()
     if (pendingWrite) {
       pendingWrite = false
       void persist()
     }
+    // 同步写云端整库快照（多人共享）
+    pushCloudSnapshot(data)
     return
   }
 
@@ -1088,6 +1194,78 @@ async function persist() {
     info = { ...info, error: '存储已满，写入失败，请立即去「我的」导出备份' }
   }
   emitInfo()
+
+  // 同步写云端整库快照（多人共享）
+  pushCloudSnapshot(data)
+}
+
+/** 把整库快照写回云端（多人共享）。失败不阻塞本地，下次改动会再试。 */
+function pushCloudSnapshot(data: DB) {
+  if (!cloudSync) return
+  void (async () => {
+    try {
+      if (await isSignedIn()) await saveSnapshot(data as unknown as Record<string, unknown>)
+    } catch {
+      /* 云端写入失败：保留本地，下轮重试 */
+    }
+  })()
+}
+
+/**
+ * 定时轮询云端快照：登录后每隔几秒拉一次，发现云端有更新就覆盖本地，
+ * 实现「A 设备入库，B 设备几秒内看到」的多人同步。
+ */
+/**
+ * 定时轮询云端快照（自动同步）。为了把云端请求量压到最低：
+ *  - 间隔 1 小时（只作为兜底，日常同步靠手动按钮 + 页面切回前台自动拉）；
+ *  - 页面切到后台（切 App / 锁屏 / 换标签）时暂停，切回前台立刻拉一次。
+ * 另外「数据」页提供了手动「立即同步」按钮，随时可以主动拉。
+ */
+export const POLL_INTERVAL_MS = 60 * 60 * 1000
+
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let pollInterval = POLL_INTERVAL_MS
+let visibilityBound = false
+
+function pausePolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+function resumePolling() {
+  if (pollTimer) return
+  pollTimer = setInterval(() => {
+    void pullFromCloud()
+  }, pollInterval)
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    void pullFromCloud()
+    resumePolling()
+  } else {
+    pausePolling()
+  }
+}
+
+export function startCloudPolling(intervalMs = POLL_INTERVAL_MS) {
+  pollInterval = intervalMs
+  if (!visibilityBound) {
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    visibilityBound = true
+  }
+  // 页面已在后台时不启动定时器，等切回前台再开始
+  if (document.visibilityState === 'visible') resumePolling()
+}
+
+export function stopCloudPolling() {
+  pausePolling()
+  if (visibilityBound) {
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+    visibilityBound = false
+  }
 }
 
 export function flush() {
@@ -1096,6 +1274,57 @@ export function flush() {
     timer = null
   }
   void persist()
+}
+
+/** 云端同步开关：是否在每次改动时把整库快照写回云端（默认开） */
+let cloudSync = true
+
+export function setCloudSync(on: boolean) {
+  cloudSync = on
+}
+
+/** 从云端拉取最新整库快照，覆盖本地内存 + 本地缓存（多人同步） */
+export async function pullFromCloud() {
+  if (!cloudSync) return
+  let signedIn = false
+  try {
+    signedIn = await isSignedIn()
+  } catch {
+    return
+  }
+  if (!signedIn) return
+  try {
+    const doc = await loadSnapshot()
+    // 拉取成功即视为一次同步（即使云端还没数据）
+    info.lastSyncAt = Date.now()
+    emitInfo()
+    if (doc && typeof doc === 'object' && Object.keys(doc).length > 0) {
+      const next = migrate(doc)
+      state = next
+      info.chars = JSON.stringify(state).length
+      info.ready = true
+      emitInfo()
+      listeners.forEach((fn) => fn())
+      // 同步到本地缓存，作为离线兜底
+      if (info.mode === 'idb') void idbSet(IDB_KEY, state)
+      else {
+        try {
+          localStorage.setItem(KEY, JSON.stringify(state))
+        } catch {
+          /* 忽略 */
+        }
+      }
+    } else if (state && state.customers?.length > 0) {
+      // 云端还没有数据（首次登录）：把本地已有数据作为初始种子推上去，成为团队共享数据
+      try {
+        await saveSnapshot(state as unknown as Record<string, unknown>)
+      } catch {
+        /* 忽略 */
+      }
+    }
+  } catch {
+    /* 云端拉取失败：继续用本地缓存，下次启动再试 */
+  }
 }
 
 if (typeof window !== 'undefined') {
@@ -1179,19 +1408,34 @@ export function saveSku(input: Omit<Sku, 'id'> & { id?: string }) {
 }
 
 export function removeSku(id: string) {
+  // 责任到人：不再物理删流水。先把该品所有批次的余量各记一笔冲正流水归零，
+  // 再把批次打 removed 标记保留，历史流水和责任人全部留档。
+  let nextMoves = state.moves
+  for (const b of state.batches.filter((x) => x.skuId === id && !x.removed)) {
+    const left = batchLeft(state, b.id)
+    if (left !== 0) {
+      nextMoves = [stamp({
+        type: 'adjust',
+        skuId: b.skuId,
+        batchId: b.id,
+        qty: -left,
+        ref: '删除品项',
+        note: `删除品项冲正（原余量 ${left}）`,
+      }), ...nextMoves]
+    }
+  }
   commit({
     ...state,
     skus: state.skus.filter((s) => s.id !== id),
-    batches: state.batches.filter((b) => b.skuId !== id),
-    moves: state.moves.filter((m) => m.skuId !== id),
+    batches: state.batches.map((b) => (b.skuId === id ? { ...b, removed: true } : b)),
+    moves: nextMoves,
   })
 }
 
 /* ---------- 库存流水 ---------- */
 
 function pushMove(db: DB, move: Omit<Move, 'id' | 'at'> & { at?: number }): Move[] {
-  const m: Move = { ...move, id: uid(), at: move.at ?? Date.now() }
-  return [m, ...db.moves]
+  return [stamp(move), ...db.moves]
 }
 
 /** 入库：建一个批次，同时记一条入账流水 */
@@ -1257,7 +1501,7 @@ export function importInbound(
   let nextMoves = state.moves
 
   const push = (m: Omit<Move, 'id' | 'at'>) => {
-    nextMoves = [{ ...m, id: uid(), at: Date.now() }, ...nextMoves]
+    nextMoves = [stamp(m), ...nextMoves]
   }
 
   const recordLines: { name: string; spec: string; prodDate: string; qty: number }[] = []
@@ -1370,12 +1614,28 @@ export function adjustBatch(batchId: string, actual: number, note = '盘点调�
   })
 }
 
-/** 删除批次：连同它的流水一起删掉（等于这批货从账上消失） */
+/**
+ * 删除批次：改为软删除。记一笔冲正流水把余量归零、批次打 removed 标记，
+ * 原入库/出库流水全部保留，责任人和历史可追溯。
+ */
 export function removeBatch(id: string) {
+  const batch = state.batches.find((b) => b.id === id)
+  if (!batch || batch.removed) return
+  const left = batchLeft(state, id)
+  const nextMoves = left !== 0
+    ? [stamp({
+        type: 'adjust',
+        skuId: batch.skuId,
+        batchId: id,
+        qty: -left,
+        ref: '删除批次',
+        note: `删除批次冲正（原余量 ${left}）`,
+      }), ...state.moves]
+    : state.moves
   commit({
     ...state,
-    batches: state.batches.filter((b) => b.id !== id),
-    moves: state.moves.filter((m) => m.batchId !== id),
+    batches: state.batches.map((b) => (b.id === id ? { ...b, removed: true } : b)),
+    moves: nextMoves,
   })
 }
 
@@ -1589,30 +1849,26 @@ export function shipOrder(id: string) {
       if (remain <= 0) break
       const take = Math.min(left, remain)
       remain -= take
-      newMoves.push({
-        id: uid(),
-        at: Date.now(),
+      newMoves.push(stamp({
         type: 'out',
         skuId: line.skuId,
         batchId: batch.id,
         qty: -take,
         ref: order.no,
         note: `发车出库(${line.prodDate})`,
-      })
+      }))
     }
 
     // 这个日期的货不够：记一笔无批次的负数流水，把缺口显性化，方便事后补
     if (remain > 0) {
-      newMoves.push({
-        id: uid(),
-        at: Date.now(),
+      newMoves.push(stamp({
         type: 'out',
         skuId: line.skuId,
         batchId: '',
         qty: -remain,
         ref: order.no,
         note: `库存不足，超发(${line.prodDate})`,
-      })
+      }))
     }
   }
 
@@ -1631,9 +1887,7 @@ export function unshipOrder(id: string) {
   const outs = state.moves.filter((m) => m.type === 'out' && m.ref === order.no && !m.voided)
   if (outs.length === 0) return
 
-  const back: Move[] = outs.map((m) => ({
-    id: uid(),
-    at: Date.now(),
+  const back: Move[] = outs.map((m) => stamp({
     type: 'return',
     skuId: m.skuId,
     batchId: m.batchId,

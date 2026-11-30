@@ -1,46 +1,34 @@
 import { useEffect, useRef, useState } from 'react'
-import QRCode from 'qrcode'
-import { getState, importInbound, useDB, useStorageInfo } from '../lib/store'
-import { boxVolume, fmtDate } from '../lib/calc'
+import { importInbound, useDB } from '../lib/store'
+import { fmtDate } from '../lib/calc'
 import { Icon, toast } from '../components/UI'
 import { buildShipLines, exportLoadingRecord, exportOutboundLedger, parseWorkbook, toInboundRows, type ShipLine } from '../lib/xlsx'
+import { CatalogBody } from './Catalog'
 
 type LedgerKey = 'out' | 'load' | 'inbound'
 
-export default function Me() {
+export default function Me({ catalogFocus = 0 }: { catalogFocus?: number }) {
   const db = useDB()
-  const info = useStorageInfo()
-  const [qr, setQr] = useState('')
-  const [quota, setQuota] = useState({ usage: 0, quota: 0 })
   const xlsxRef = useRef<HTMLInputElement>(null)
-  /** 当前打开的表页面，null 表示在数据中心首页列表 */
+  /** 当前打开的表页面，null 表示在数据首页列表 */
   const [view, setView] = useState<LedgerKey | null>(null)
-  /** 「台账」分组是否展开（下拉展示子表） */
+  /** 「台账」分组是否展开 */
   const [ledgerOpen, setLedgerOpen] = useState(false)
+  /** 「档案」分组是否展开，默认收起 */
+  const [catalogOpen, setCatalogOpen] = useState(false)
+  /** 深链 ?tab=catalog 进来时自动展开档案并滚过去 */
+  const catalogRef = useRef<HTMLDivElement>(null)
   const [importing, setImporting] = useState(false)
-  const url = typeof window !== 'undefined' ? window.location.href.split('?')[0].split('#')[0] : ''
 
+  // 老链接 ?tab=catalog 进来：展开档案
   useEffect(() => {
-    if (!url) return
-    QRCode.toDataURL(url, { width: 420, margin: 1, errorCorrectionLevel: 'M' })
-      .then(setQr)
-      .catch(() => setQr(''))
-  }, [url])
-
-  useEffect(() => {
-    let alive = true
-    try {
-      const p = navigator.storage?.estimate?.()
-      p?.then((e) => {
-        if (alive) setQuota({ usage: e.usage ?? 0, quota: e.quota ?? 0 })
-      }).catch(() => undefined)
-    } catch {
-      /* 忽略 */
-    }
-    return () => {
-      alive = false
-    }
-  }, [info.chars, info.savedAt])
+    if (!catalogFocus) return
+    setCatalogOpen(true)
+    const t = window.setTimeout(() => {
+      catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+    return () => window.clearTimeout(t)
+  }, [catalogFocus])
 
   const importXlsx = async (file: File) => {
     setImporting(true)
@@ -54,7 +42,6 @@ export default function Me() {
       }
       const kindLabel = parsed.kind === 'inbound' ? '入库登记表' : parsed.kind === 'outbound' ? '出库台账' : '装车记录'
       if (parsed.kind !== 'inbound') {
-        // 出库/装车表也当入库数据加库存（件=箱），因为用户说三份表本质是同一份数据
         if (!confirm(`识别为「${kindLabel}」，将按「件=箱」把 ${rows.length} 行加入库存。继续？`)) return
       } else {
         if (!confirm(`识别为「${kindLabel}」，将把 ${rows.length} 行加入库存。继续？`)) return
@@ -64,7 +51,7 @@ export default function Me() {
         { fileName: file.name },
       )
       toast(`已入库 ${r.added} 行${r.skusCreated > 0 ? `，新建 ${r.skusCreated} 个品项` : ''}${r.skipped > 0 ? `，跳过 ${r.skipped} 行` : ''}`)
-    } catch (e) {
+    } catch {
       toast('解析失败，请确认是 .xlsx 文件')
     } finally {
       setImporting(false)
@@ -73,7 +60,6 @@ export default function Me() {
 
   // —— 台账数据：从已发货订单派生 ——
   const shipLines: ShipLine[] = buildShipLines(db as unknown as Parameters<typeof buildShipLines>[0])
-  // 出库台账：按「发货日期 + 品名 + 生产日期」聚合（贴合 Excel 逐日流水形式）
   const outAgg = (() => {
     const agg = new Map<string, ShipLine & { total: number }>()
     for (const l of shipLines) {
@@ -81,7 +67,6 @@ export default function Me() {
       const e = agg.get(key)
       if (e) {
         e.total += l.boxes
-        // 同一天多次发同一品：库存数量/结存取最后一次发车后的值
         e.before = l.before
         e.after = l.after
       } else {
@@ -93,16 +78,7 @@ export default function Me() {
 
   const dateStr = new Date().toISOString().slice(0, 10)
 
-  const dataSize = new Blob([JSON.stringify(getState())]).size
-  const pallets = db.orders.reduce((n, o) => n + o.pallets.length, 0)
-  const perOrder = db.orders.length ? dataSize / db.orders.length : 1400
-  const remain = quota.quota > 0 ? Math.max(0, quota.quota - quota.usage) : 0
-  const remainOrders = quota.quota > 0 ? Math.floor(remain / perOrder) : 0
-  const pct = quota.quota > 0 ? Math.min(100, (quota.usage / quota.quota) * 100) : 0
-  const fmt = (n: number) => n.toLocaleString('zh-CN')
-  const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${(n / 1024 ** 2).toFixed(0)} MB`)
-
-  // —— 子页面视图：打开某张表时，进入独立页面 ——
+  // —— 子页面视图 ——
   if (view === 'out') {
     return (
       <>
@@ -261,9 +237,7 @@ export default function Me() {
               <Icon name="upload" size={20} className="row-arrow" />
             </div>
           </div>
-          <div className="ledger-hint">
-            导入后，库存会按「品名 + 生产日期」累加，并记一条入库流水
-          </div>
+          <div className="ledger-hint">导入后，库存会按「品名 + 生产日期」累加，并记一条入库流水</div>
 
           <div className="upload-guide">
             <div className="guide-title">微信里的文件怎么传进来？</div>
@@ -297,7 +271,6 @@ export default function Me() {
             }}
           />
 
-          {/* —— 已录入的登记表留档 —— */}
           <div className="sec-title">已录入记录</div>
           {db.inboundRecords.length === 0 ? (
             <div className="empty" style={{ padding: '24px 8px' }}>
@@ -330,8 +303,8 @@ export default function Me() {
     <>
       <header className="topbar">
         <div style={{ flex: 1 }}>
-          <h1>数据中心</h1>
-          <div className="sub">台账 · 导入导出</div>
+          <h1>数据</h1>
+          <div className="sub">台账 · 档案</div>
         </div>
       </header>
 
@@ -367,71 +340,13 @@ export default function Me() {
           </div>
         )}
 
-        {/* —— 二维码试用 —— */}
-        <div className="sec-title">分享</div>
-        <div className="card card-pad" style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 16, fontWeight: 600, letterSpacing: '-0.3px', marginBottom: 5 }}>扫这个码，别人就能试用</div>
-          <div style={{ fontSize: 13, color: 'var(--sub)', marginBottom: 16 }}>
-            打开后点「添加到主屏幕」，和 App 一样用
-          </div>
-          {qr ? (
-            <img src={qr} alt="试用二维码" style={{ width: 176, height: 176, display: 'block', margin: '0 auto', borderRadius: 6 }} />
-          ) : (
-            <div className="empty" style={{ padding: 20 }}>
-              二维码生成中
-            </div>
-          )}
-          <div
-            className="num"
-            style={{ fontSize: 12, color: 'var(--faint)', marginTop: 14, wordBreak: 'break-all', lineHeight: 1.6 }}
-          >
-            {url}
-          </div>
-        </div>
-
-        {/* —— 容量 —— */}
-        <div className="sec-title">容量</div>
-        <div className="card card-pad">
-          <div className="cap-head">
-            <div className="cap-main">
-              <div className="cap-title">已用 {(dataSize / 1024).toFixed(0)} KB</div>
-              <div className="cap-sub">
-                {info.mode === 'idb' ? '浏览器数据库' : '浏览器缓存（老模式）'}
-                {quota.quota > 0 ? ` · 上限约 ${mb(quota.quota)}` : ' · 上限读取中'}
-              </div>
-            </div>
-            <span className={`tag ${pct > 70 ? 'warn' : 'ok'}`}>{pct > 70 ? '偏满' : '充足'}</span>
-          </div>
-
-          <div className="bar">
-            <i
-              className={pct > 85 ? 'bad' : pct > 70 ? 'warn' : ''}
-              style={{ width: `${pct > 0 ? Math.max(pct, 1.5) : 0}%` }}
-            />
-          </div>
-
-          <div className="stat3">
-            <div>
-              <b>{fmt(db.orders.length)}</b>
-              <span>车次</span>
-            </div>
-            <div>
-              <b>{fmt(pallets)}</b>
-              <span>块拖板</span>
-            </div>
-            <div>
-              <b>{fmt(db.skus.length)}</b>
-              <span>品项</span>
-            </div>
-          </div>
-
-          <div className="cap-sub" style={{ marginTop: 10 }}>
-            一车 8 块板约 1.3 KB
-            {quota.quota > 0 ? `，按剩余空间还能再记约 ${fmt(remainOrders)} 车` : ''}。
-            {info.mode === 'idb'
-              ? '数据存在浏览器数据库里，容量按手机剩余空间分配，不再是 5 MB 上限。'
-              : '当前是缓存模式，上限约 5 MB，容量偏紧，请多导出备份。'}
-          </div>
+        {/* —— 档案（可折叠，默认收起；老链接 ?tab=catalog 自动展开）—— */}
+        <div ref={catalogRef} className="member-anchor">
+          <button className="group-toggle" onClick={() => setCatalogOpen((v) => !v)}>
+            <span className="group-title">档案</span>
+            <Icon name="chevron" size={18} className={`group-arrow ${catalogOpen ? 'open' : ''}`} />
+          </button>
+          {catalogOpen && <CatalogBody />}
         </div>
       </main>
     </>
